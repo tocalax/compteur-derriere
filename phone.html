@@ -77,7 +77,13 @@ $('connect').onclick=()=>{
     conn.on('data',data=>{if(data?.type!=='state'||!Array.isArray(data.settings?.words))return;lastSeen=Date.now();const changed=state&&(JSON.stringify(state.settings)!==JSON.stringify(data.settings)||state.sessionId!==data.sessionId);state=data;$('total').textContent=data.total;$('best').textContent='×'+data.best;$('words').textContent=data.settings.words.join(', ');$('mic').disabled=!Speech||!window.isSecureContext;if(wanted&&(!data.listening||changed)){stop(false);status('Pause ou réglages modifiés sur le PC. Réactive le micro.');}else if(!wanted)status(Speech&&window.isSecureContext?'PC connecté. Tu peux activer le micro.':'Le micro nécessite Safari et une page HTTPS.');});
     const lost=()=>{if(peer!==attempt)return;disconnect(opened?'Liaison avec le PC perdue. Touche « Connecter au PC » pour reprendre.':'Le PC a refusé ou n’a pas pu établir la liaison. Recharge la page du PC, clique « Relier mon iPhone » et utilise le nouveau code.');};conn.on('close',lost);conn.on('error',lost);
   });
-  peer.on('error',err=>{if(peer!==attempt)return;disconnect(err?.type==='peer-unavailable'?'Code introuvable : il a changé ou la page du PC est fermée. Recopie le code affiché sur le PC.':'Connexion impossible. Vérifie Internet. Certains réseaux bloquent la liaison directe.');});
+  peer.on('error',err=>{if(peer!==attempt)return;const t=err?.type||'inconnu';const why={
+'peer-unavailable':'Code introuvable : il a changé ou la page du PC est fermée. Recopie le code affiché sur le PC.',
+'browser-incompatible':'Ce navigateur bloque la liaison (WebRTC). Ouvre le lien directement dans Safari, pas dans une autre appli, et désactive le mode Isolement s’il est activé.',
+'server-error':'Le service de connexion (PeerJS) est injoignable depuis l’iPhone. Désactive un VPN, un bloqueur de contenu ou le Relais privé iCloud, puis réessaie.',
+'socket-error':'Le service de connexion (PeerJS) est injoignable depuis l’iPhone. Désactive un VPN, un bloqueur de contenu ou le Relais privé iCloud, puis réessaie.',
+'network':'Liaison avec le service de connexion perdue. Vérifie Internet et réessaie.',
+'webrtc':'La liaison directe entre l’iPhone et le PC a échoué sur ce réseau.'}[t]||'Connexion impossible.';disconnect(why+' (code : '+t+')');});
 };
 $('mic').onclick=()=>{if(wanted){stop();status('Micro arrêté.');return;}if(!state||!conn?.open||!Speech||!window.isSecureContext)return;wanted=true;retry=0;send({type:'start'});$('mic').textContent='Arrêter le micro';listen();keepAwake();};
 $('disconnect').onclick=()=>disconnect();
