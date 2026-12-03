@@ -9,7 +9,9 @@ function parseWords(s) {
 }
 function matches(text, words) {
   const targets = new Map(words.map(w => [normalize(w), w]));
-  return tokens(text).filter(w => targets.has(w)).map(w => targets.get(w));
+  // Accept a plural form too (« derrières », « devants »).
+  const find = t => targets.get(t) ?? (/[sx]$/.test(t) ? targets.get(t.slice(0, -1)) : undefined);
+  return tokens(text).map(find).filter(Boolean);
 }
 function streaks(events) {
   let best = 0, current = 0, previous;
@@ -41,6 +43,26 @@ class FinalResults {
     return found;
   }
 }
+// Live counting: words count as soon as they appear in a result (interim or final).
+// Per result index we remember how many target words were already counted and only add new ones,
+// so revisions never double count. A result repeating a transcript already seen in this run
+// (an iOS Safari quirk) inherits its count.
+class LiveResults {
+  constructor() { this.counted = new Map(); this.byText = new Map(); }
+  consume(event, words) {
+    const found = [];
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const r = event.results[i], text = normalize(r[0].transcript).trim();
+      const hits = matches(r[0].transcript, words);
+      let done = this.counted.get(i);
+      if (done === undefined) done = this.byText.get(text) || 0;
+      if (hits.length > done) { found.push(...hits.slice(done)); done = hits.length; }
+      this.counted.set(i, done);
+      if (r.isFinal && text) this.byText.set(text, Math.max(done, this.byText.get(text) || 0));
+    }
+    return found;
+  }
+}
 
 // Liaison iPhone <-> PC via un relais MQTT public (pas de connexion directe entre appareils).
 const BROKER='wss://broker.hivemq.com:8884/mqtt';
@@ -63,11 +85,11 @@ function disconnect(message='Connexion fermée. Les points restent sur le PC.'){
 function listen(){
   if(!wanted||!linked())return;
   rec=new Speech();rec.lang=state.settings.language;rec.continuous=true;rec.interimResults=true;
-  const seen=new FinalResults(),instance=rec;let started=performance.now();
+  const seen=new LiveResults(),instance=rec;let started=performance.now();
   rec.onstart=()=>{started=performance.now();status('Micro actif. Les détections partent vers ton PC.');};
   rec.onresult=e=>{if(rec!==instance||!wanted)return;retry=0;$('heard').textContent=Array.from(e.results).map(r=>r[0].transcript).join(' ').slice(-300);const words=seen.consume(e,state.settings.words);if(words.length)send({type:'words',words,seq:++seq,sessionId:state.sessionId});};
   rec.onerror=e=>{if(e.error==='no-speech')return;stop();status(e.error==='not-allowed'?'Autorise le micro dans Safari puis réessaie.':'Écoute interrompue. Vérifie Internet, Siri et le micro, puis réessaie.');};
-  rec.onend=()=>{if(!wanted)return;if(performance.now()-started<3000)retry++;else retry=0;if(retry>=3){stop();status('Safari interrompt l’écoute. Réactive le micro pour reprendre.');}else restart=setTimeout(listen,500);};
+  rec.onend=()=>{if(!wanted)return;if(performance.now()-started<3000)retry++;else retry=0;if(retry>=3){stop();status('Safari interrompt l’écoute. Réactive le micro pour reprendre.');}else restart=setTimeout(listen,100);};
   try{rec.start();}catch{stop();status('Impossible de lancer le micro. Ouvre cette page en HTTPS dans Safari.');}
 }
 function onState(data){

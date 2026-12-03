@@ -43,7 +43,9 @@ function parseWords(s) {
 }
 function matches(text, words) {
   const targets = new Map(words.map(w => [normalize(w), w]));
-  return tokens(text).filter(w => targets.has(w)).map(w => targets.get(w));
+  // Accept a plural form too (« derrières », « devants »).
+  const find = t => targets.get(t) ?? (/[sx]$/.test(t) ? targets.get(t.slice(0, -1)) : undefined);
+  return tokens(text).map(find).filter(Boolean);
 }
 function streaks(events) {
   let best = 0, current = 0, previous;
@@ -71,6 +73,26 @@ class FinalResults {
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const r = event.results[i];
       if (r.isFinal && !this.seen.has(i)) { this.seen.add(i); found.push(...matches(r[0].transcript, words)); }
+    }
+    return found;
+  }
+}
+// Live counting: words count as soon as they appear in a result (interim or final).
+// Per result index we remember how many target words were already counted and only add new ones,
+// so revisions never double count. A result repeating a transcript already seen in this run
+// (an iOS Safari quirk) inherits its count.
+class LiveResults {
+  constructor() { this.counted = new Map(); this.byText = new Map(); }
+  consume(event, words) {
+    const found = [];
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const r = event.results[i], text = normalize(r[0].transcript).trim();
+      const hits = matches(r[0].transcript, words);
+      let done = this.counted.get(i);
+      if (done === undefined) done = this.byText.get(text) || 0;
+      if (hits.length > done) { found.push(...hits.slice(done)); done = hits.length; }
+      this.counted.set(i, done);
+      if (r.isFinal && text) this.byText.set(text, Math.max(done, this.byText.get(text) || 0));
     }
     return found;
   }
@@ -133,7 +155,7 @@ function failMic(message) { pauseSession(message); toast('Écoute arrêtée · s
 function beginRecognition() {
   if (!micWanted || document.hidden) return;
   const rec = new Speech(); recognition = rec;
-  const processed = new FinalResults();
+  const processed = new LiveResults();
   rec.lang = settings.language; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
   let runStart = performance.now();
   rec.onstart = () => { if (recognition !== rec) return; runStart = performance.now(); startSession(); micStatus('Le micro est actif. À toi de parler.', 'on'); };
@@ -166,7 +188,7 @@ function beginRecognition() {
     if (performance.now() - runStart < 3000) retryCount++; else retryCount = 0;
     if (retryCount >= 3) { failMic('Le navigateur interrompt l’écoute. Réactive le micro ; sur iPhone, vérifie Siri et l’accès au micro.'); return; }
     micStatus('L’écoute redémarre…', 'wait');
-    restartTimer = setTimeout(beginRecognition, 400);
+    restartTimer = setTimeout(beginRecognition, 150);
   };
   micStatus('Autorise le micro si ton navigateur te le demande.', 'wait');
   try { rec.start(); } catch { failMic('Impossible de lancer le micro. Réessaie dans Safari sur iPhone.'); }
