@@ -84,4 +84,5 @@ $('disconnect').onclick=()=>disconnect();
 setInterval(()=>{if(conn?.open){if(Date.now()-lastSeen>9000)disconnect('PC déconnecté. Écoute arrêtée pour éviter de perdre des points.');else send({type:'ping'});}},2000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(wanted){stop();status('Micro arrêté en quittant Safari. Réactive-le pour reprendre.');}}else if(peer)keepAwake();});
 window.addEventListener('pagehide',()=>disconnect());
+document.addEventListener('pointerdown',()=>{if(peer&&(!wake||wake.released))keepAwake();});
 </script></body></html>
