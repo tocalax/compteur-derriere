@@ -305,7 +305,7 @@ window.counterRemote = {
       status('Sur l’iPhone, ouvre la page Micro iPhone en HTTPS et saisis ce code. Garde cette fenêtre PC ouverte.');
     });
     peer.on('connection',incoming=>{
-      if(connection){incoming.on('open',()=>incoming.close());return;}
+      if(connection){const old=connection;connection=null;old.close();remoteListening=false;window.counterRemote.stop();}
       connection=incoming;sequence=0;lastSeen=Date.now();
       incoming.on('open',()=>{status('iPhone connecté. Lance son micro depuis Safari.');el('listen').disabled=true;publish();});
       incoming.on('data',message=>{
