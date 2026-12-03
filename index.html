@@ -118,8 +118,9 @@ function pauseSession(message) {
 }
 function micStatus(message, state = 'off') {
   $('micMessage').textContent = message;
-  $('micBadge').textContent = state === 'on' ? 'MICRO ACTIF' : state === 'wait' ? 'CONNEXION…' : 'MICRO ÉTEINT';
-  $('micBadge').classList.toggle('on', state === 'on'); $('wave').classList.toggle('live', state === 'on');
+  $('micBadge').textContent = state === 'on' ? 'MICRO ACTIF' : state === 'remote' ? 'IPHONE À L’ÉCOUTE' : state === 'wait' ? 'CONNEXION…' : 'MICRO ÉTEINT';
+  const live = state === 'on' || state === 'remote';
+  $('micBadge').classList.toggle('on', live); $('wave').classList.toggle('live', live);
   $('listen').querySelector('span').textContent = micWanted ? 'Arrêter le micro' : 'Activer le micro';
 }
 function stopMic() {
@@ -273,14 +274,14 @@ setInterval(render, 250); setInterval(()=>{if(running)save();},3000);
 // The PC remains the sole owner of totals, configuration, timing and history.
 window.counterRemote = {
   state: () => ({ settings, total:session.events.length, best:stats(session.events,elapsed()).best, running, sessionId:session.id }),
-  start() { stopMic(); startSession(); },
+  start() { stopMic(); startSession(); micStatus('L’iPhone écoute. Chaque mot détecté s’ajoute ici.', 'remote'); },
   stop() { pauseSession('Micro iPhone arrêté. Les points sont conservés.'); },
   add(words) {
     if (!running || !Array.isArray(words)) return;
     const accepted=words.slice(0,100).filter(w=>settings.words.includes(w));
     const t=elapsed(),wall=Date.now();
     for(const word of accepted) session.events.push({t,wall,word,source:'auto',segment:session.segment,window:settings.delay});
-    if(accepted.length){detected(accepted.length);save();render();}
+    if(accepted.length){$('transcript').textContent='Reçu de l’iPhone : '+accepted.join(', ');detected(accepted.length);save();render();}
   }
 };
 </script><script type="module">(function(){
