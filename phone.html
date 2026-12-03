@@ -1,5 +1,5 @@
 <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101114"><title>Micro iPhone · Derrière</title><style>
-*{box-sizing:border-box}body{margin:0;padding:28px 20px;background:#101114;color:#eee;font:16px system-ui,sans-serif}main{max-width:480px;margin:auto}h1{font-size:35px;letter-spacing:-1px;margin:12px 0}p{line-height:1.6;color:#b5b7c0}small{line-height:1.6;color:#a6a8b2;display:block}button,input{font:inherit;width:100%;border-radius:12px;padding:16px;margin:8px 0}input{background:#1b1c22;border:1px solid #494b55;color:#fff;text-align:center;letter-spacing:3px}button{background:#c7fb68;color:#18200d;border:0;font-weight:650;cursor:pointer}button:disabled{opacity:.4}.card{background:#1b1c22;border:1px solid #31333c;border-radius:20px;padding:22px;margin-top:24px}.score{color:#c7fb68;font-size:88px;font-weight:700;text-align:center;line-height:1.2}.label{text-align:center}.brand{color:#c7fb68;font-weight:700;font-size:24px}#status{min-height:60px}#words{color:#c7fb68}#disconnect{background:#2c2e38;color:#ddd}a{color:#c7fb68}</style></head><body><main><div class="brand">derrière/</div><h1>Ton iPhone fait le micro.</h1><p>Le compteur, les combos et les réglages restent sur ton PC.</p><div class="card"><label for="code">Code affiché sur le PC</label><input id="code" maxlength="12" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="12 caractères"><button id="connect">Connecter au PC</button><button id="disconnect" hidden>Déconnecter</button><p id="status" role="status">Sur le PC, clique sur « Relier mon iPhone ».</p><button id="mic" disabled>Activer le micro iPhone</button><small id="awake" style="color:#c7fb68"></small><small>Garde Safari ouvert au premier plan. Quitter la page ou verrouiller l’iPhone interrompt l’écoute.</small></div><div class="card"><div id="total" class="score">0</div><p class="label">points confirmés par le PC · record <span id="best">×0</span></p><p>Mots recherchés : <span id="words">en attente du PC</span></p><small id="heard">Aucune parole reconnue.</small></div><p><small>Seuls les mots détectés sont envoyés au PC, pas l’audio. Le navigateur gère la transcription et peut utiliser un service en ligne. La connexion utilise le service public PeerJS pour relier les appareils ; sa disponibilité et celle du réseau peuvent varier.</small></p></main><script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script><script type="module">const DEFAULTS = { words: ['derrière'], delay: 5, haptics: true, wake: true, language: 'fr-FR' };
+*{box-sizing:border-box}body{margin:0;padding:28px 20px;background:#101114;color:#eee;font:16px system-ui,sans-serif}main{max-width:480px;margin:auto}h1{font-size:35px;letter-spacing:-1px;margin:12px 0}p{line-height:1.6;color:#b5b7c0}small{line-height:1.6;color:#a6a8b2;display:block}button,input{font:inherit;width:100%;border-radius:12px;padding:16px;margin:8px 0}input{background:#1b1c22;border:1px solid #494b55;color:#fff;text-align:center;letter-spacing:3px}button{background:#c7fb68;color:#18200d;border:0;font-weight:650;cursor:pointer}button:disabled{opacity:.4}.card{background:#1b1c22;border:1px solid #31333c;border-radius:20px;padding:22px;margin-top:24px}.score{color:#c7fb68;font-size:88px;font-weight:700;text-align:center;line-height:1.2}.label{text-align:center}.brand{color:#c7fb68;font-weight:700;font-size:24px}#status{min-height:60px}#words{color:#c7fb68}#disconnect{background:#2c2e38;color:#ddd}a{color:#c7fb68}</style></head><body><main><div class="brand">derrière/</div><h1>Ton iPhone fait le micro.</h1><p>Le compteur, les combos et les réglages restent sur ton PC.</p><div class="card"><label for="code">Code affiché sur le PC</label><input id="code" maxlength="12" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="12 caractères"><button id="connect">Connecter au PC</button><button id="disconnect" hidden>Déconnecter</button><p id="status" role="status">Sur le PC, clique sur « Relier mon iPhone ».</p><button id="mic" disabled>Activer le micro iPhone</button><small id="awake" style="color:#c7fb68"></small><small>Garde Safari ouvert au premier plan. Quitter la page ou verrouiller l’iPhone interrompt l’écoute.</small></div><div class="card"><div id="total" class="score">0</div><p class="label">points confirmés par le PC · record <span id="best">×0</span></p><p>Mots recherchés : <span id="words">en attente du PC</span></p><small id="heard">Aucune parole reconnue.</small></div><p><small>Seuls les mots détectés sont envoyés au PC, pas l’audio. Le navigateur gère la transcription et peut utiliser un service en ligne. Les messages transitent par un relais Internet public (MQTT, HiveMQ), identifiés par le code du PC ; sa disponibilité peut varier.</small></p></main><script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script><script type="module">const DEFAULTS = { words: ['derrière'], delay: 5, haptics: true, wake: true, language: 'fr-FR' };
 const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr');
 const tokens = s => normalize(s).match(/[\p{L}\p{N}]+/gu) || [];
 function parseWords(s) {
@@ -42,22 +42,26 @@ class FinalResults {
   }
 }
 
+// Liaison iPhone <-> PC via un relais MQTT public (pas de connexion directe entre appareils).
+const BROKER='wss://broker.hivemq.com:8884/mqtt';
 const $=id=>document.getElementById(id),Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
-let peer,conn,rec,state=null,wanted=false,seq=0,lastSeen=0,retry=0,restart=null,wake=null,opened=false;
+const me=Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>x.toString(16).padStart(2,'0')).join('');
+let client=null,code='',rec,state=null,wanted=false,seq=0,lastSeen=0,retry=0,restart=null,wake=null;
 const status=text=>$('status').textContent=text;
+const linked=()=>!!(client?.connected&&state);
 $('code').value=location.hash.slice(1).replace(/[^a-f0-9]/gi,'').slice(0,12);
-function send(data){if(conn?.open)conn.send(data);}
+function send(data){if(client?.connected)client.publish(`derriere-compteur/${code}/phone`,JSON.stringify({...data,from:me}));}
 async function keepAwake(){
   if(!navigator.wakeLock){$('awake').textContent='Ton iPhone ne permet pas de bloquer la mise en veille ici : règle Réglages › Luminosité et affichage › Verrouillage automatique sur « Jamais ».';return;}
   if(wake&&!wake.released)return;
-  try{wake=await navigator.wakeLock.request('screen');$('awake').textContent='Écran maintenu allumé tant que cette page est ouverte.';wake.addEventListener('release',()=>{if(!document.hidden&&peer)keepAwake();});}
+  try{wake=await navigator.wakeLock.request('screen');$('awake').textContent='Écran maintenu allumé tant que cette page est ouverte.';wake.addEventListener('release',()=>{if(!document.hidden&&client)keepAwake();});}
   catch{$('awake').textContent='Mise en veille non bloquée. Touche l’écran puis réessaie, ou règle le verrouillage automatique sur « Jamais ».';}
 }
 function releaseAwake(){const w=wake;wake=null;w?.release().catch(()=>{});$('awake').textContent='';}
 function stop(notify=true){wanted=false;clearTimeout(restart);if(rec){rec.onend=rec.onerror=rec.onresult=rec.onstart=null;try{rec.abort();}catch{}rec=null;}$('mic').textContent='Activer le micro iPhone';if(notify)send({type:'stop'});}
-function disconnect(message='Connexion fermée. Les points restent sur le PC.'){if(!peer&&!conn)return;stop();const old=peer;peer=null;conn=null;state=null;old?.destroy();releaseAwake();$('connect').disabled=false;$('disconnect').hidden=true;$('mic').disabled=true;status(message);}
+function disconnect(message='Connexion fermée. Les points restent sur le PC.'){if(!client)return;stop();send({type:'bye'});const old=client;client=null;state=null;old.end();releaseAwake();$('connect').disabled=false;$('disconnect').hidden=true;$('mic').disabled=true;status(message);}
 function listen(){
-  if(!wanted||!conn?.open||!state)return;
+  if(!wanted||!linked())return;
   rec=new Speech();rec.lang=state.settings.language;rec.continuous=true;rec.interimResults=true;
   const seen=new FinalResults(),instance=rec;let started=performance.now();
   rec.onstart=()=>{started=performance.now();status('Micro actif. Les détections partent vers ton PC.');};
@@ -66,29 +70,38 @@ function listen(){
   rec.onend=()=>{if(!wanted)return;if(performance.now()-started<3000)retry++;else retry=0;if(retry>=3){stop();status('Safari interrompt l’écoute. Réactive le micro pour reprendre.');}else restart=setTimeout(listen,500);};
   try{rec.start();}catch{stop();status('Impossible de lancer le micro. Ouvre cette page en HTTPS dans Safari.');}
 }
+function onState(data){
+  lastSeen=Date.now();
+  const first=!state;
+  const changed=state&&(JSON.stringify(state.settings)!==JSON.stringify(data.settings)||state.sessionId!==data.sessionId);
+  state=data;
+  if(first){clearTimeout(onState.timeout);$('disconnect').hidden=false;}
+  $('total').textContent=data.total;$('best').textContent='×'+data.best;$('words').textContent=data.settings.words.join(', ');
+  $('mic').disabled=!Speech||!window.isSecureContext;
+  if(wanted&&(!data.listening||changed)){stop(false);status('Pause ou réglages modifiés sur le PC. Réactive le micro.');}
+  else if(!wanted&&(first||changed))status(Speech&&window.isSecureContext?'PC connecté. Tu peux activer le micro.':'Le micro nécessite Safari et une page HTTPS.');
+}
 $('connect').onclick=()=>{
-  const code=$('code').value.trim().toLowerCase();if(!/^[a-f0-9]{12}$/.test(code)){status('Saisis les 12 caractères du code affiché sur ton PC.');return;}
-  if(!window.Peer){status('Le service de connexion ne s’est pas chargé. Recharge la page avec Internet.');return;}
-  $('connect').disabled=true;status('Connexion au PC…');keepAwake();opened=false;peer=new Peer();
-  const attempt=peer;
-  const timeout=setTimeout(()=>{if(peer===attempt&&!conn?.open)disconnect('Le PC ne répond pas. Vérifie le code et garde la page du PC ouverte.');},20000);
-  peer.on('open',()=>{if(peer!==attempt)return;conn=peer.connect('derriere-'+code,{reliable:true,serialization:'json'});
-    conn.on('open',()=>{opened=true;clearTimeout(timeout);lastSeen=Date.now();seq=0;$('disconnect').hidden=false;status('PC connecté. En attente de ses réglages…');send({type:'ping'});});
-    conn.on('data',data=>{if(data?.type!=='state'||!Array.isArray(data.settings?.words))return;lastSeen=Date.now();const changed=state&&(JSON.stringify(state.settings)!==JSON.stringify(data.settings)||state.sessionId!==data.sessionId);state=data;$('total').textContent=data.total;$('best').textContent='×'+data.best;$('words').textContent=data.settings.words.join(', ');$('mic').disabled=!Speech||!window.isSecureContext;if(wanted&&(!data.listening||changed)){stop(false);status('Pause ou réglages modifiés sur le PC. Réactive le micro.');}else if(!wanted)status(Speech&&window.isSecureContext?'PC connecté. Tu peux activer le micro.':'Le micro nécessite Safari et une page HTTPS.');});
-    const lost=()=>{if(peer!==attempt)return;disconnect(opened?'Liaison avec le PC perdue. Touche « Connecter au PC » pour reprendre.':'Le PC a refusé ou n’a pas pu établir la liaison. Recharge la page du PC, clique « Relier mon iPhone » et utilise le nouveau code.');};conn.on('close',lost);conn.on('error',lost);
+  code=$('code').value.trim().toLowerCase();if(!/^[a-f0-9]{12}$/.test(code)){status('Saisis les 12 caractères du code affiché sur ton PC.');return;}
+  if(!window.mqtt){status('Le service de connexion ne s’est pas chargé. Recharge la page avec Internet.');return;}
+  $('connect').disabled=true;status('Connexion au service…');keepAwake();seq=0;state=null;
+  const attempt=mqtt.connect(BROKER,{clientId:'dph-'+me+'-'+Math.random().toString(16).slice(2,8),clean:true,connectTimeout:10000,reconnectPeriod:2000});
+  client=attempt;
+  onState.timeout=setTimeout(()=>{if(client!==attempt||state)return;disconnect(attempt.connected?'Le PC ne répond pas : vérifie le code et que la page du PC affiche bien ce code (après « Relier mon iPhone »).':'Le service de connexion est injoignable depuis l’iPhone. Vérifie Internet ; désactive un VPN ou un bloqueur de contenu, puis réessaie.');},20000);
+  attempt.on('connect',()=>{if(client!==attempt)return;attempt.subscribe(`derriere-compteur/${code}/pc`);send({type:'hello'});if(!state)status('Recherche du PC…');});
+  attempt.on('offline',()=>{if(client===attempt&&state)status('Connexion Internet interrompue. Nouvelle tentative…');});
+  attempt.on('message',(_,payload)=>{
+    if(client!==attempt)return;
+    let data;try{data=JSON.parse(payload.toString());}catch{return;}
+    if(data?.type==='bye'){if(state)disconnect('Le PC a fermé la connexion. Clique « Relier mon iPhone » sur le PC puis reconnecte-toi.');return;}
+    if(data?.type!=='state'||data.to!==me||!Array.isArray(data.settings?.words))return;
+    onState(data);
   });
-  peer.on('error',err=>{if(peer!==attempt)return;const t=err?.type||'inconnu';const why={
-'peer-unavailable':'Code introuvable : il a changé ou la page du PC est fermée. Recopie le code affiché sur le PC.',
-'browser-incompatible':'Ce navigateur bloque la liaison (WebRTC). Ouvre le lien directement dans Safari, pas dans une autre appli, et désactive le mode Isolement s’il est activé.',
-'server-error':'Le service de connexion (PeerJS) est injoignable depuis l’iPhone. Désactive un VPN, un bloqueur de contenu ou le Relais privé iCloud, puis réessaie.',
-'socket-error':'Le service de connexion (PeerJS) est injoignable depuis l’iPhone. Désactive un VPN, un bloqueur de contenu ou le Relais privé iCloud, puis réessaie.',
-'network':'Liaison avec le service de connexion perdue. Vérifie Internet et réessaie.',
-'webrtc':'La liaison directe entre l’iPhone et le PC a échoué sur ce réseau.'}[t]||'Connexion impossible.';disconnect(why+' (code : '+t+')');});
 };
-$('mic').onclick=()=>{if(wanted){stop();status('Micro arrêté.');return;}if(!state||!conn?.open||!Speech||!window.isSecureContext)return;wanted=true;retry=0;send({type:'start'});$('mic').textContent='Arrêter le micro';listen();keepAwake();};
+$('mic').onclick=()=>{if(wanted){stop();status('Micro arrêté.');return;}if(!linked()||!Speech||!window.isSecureContext)return;wanted=true;retry=0;send({type:'start'});$('mic').textContent='Arrêter le micro';listen();keepAwake();};
 $('disconnect').onclick=()=>disconnect();
-setInterval(()=>{if(conn?.open){if(Date.now()-lastSeen>9000)disconnect('PC déconnecté. Écoute arrêtée pour éviter de perdre des points.');else send({type:'ping'});}},2000);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(wanted){stop();status('Micro arrêté en quittant Safari. Réactive-le pour reprendre.');}}else if(peer)keepAwake();});
+setInterval(()=>{if(!client?.connected)return;if(!state){send({type:'hello'});return;}if(Date.now()-lastSeen>9000)disconnect('PC déconnecté. Écoute arrêtée pour éviter de perdre des points.');else send({type:'ping'});},2000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(wanted){stop();status('Micro arrêté en quittant Safari. Réactive-le pour reprendre.');}}else if(client)keepAwake();});
 window.addEventListener('pagehide',()=>disconnect());
-document.addEventListener('pointerdown',()=>{if(peer&&(!wake||wake.released))keepAwake();});
+document.addEventListener('pointerdown',()=>{if(client&&(!wake||wake.released))keepAwake();});
 </script></body></html>

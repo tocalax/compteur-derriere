@@ -21,7 +21,7 @@
 <div class="counter-bottom"><span><i class="tiny-square"></i> <b id="autoCount">0</b> au micro</span><span><b id="manualCount">0</b> à la main</span><button id="pause" class="text-button" disabled>Pause</button></div>
 </section>
 <aside class="side-column">
-<section class="mic-panel"><div class="section-heading"><h2>Micro sur l’iPhone</h2><span class="badge">COMPTEUR SUR PC</span></div><p id="pairStatus" class="small-note" role="status">Relie ton iPhone à ce compteur. Il reconnaît les mots et les envoie ici.</p><button id="pairStart" class="listen" style="margin-top:16px">Relier mon iPhone</button><div id="pairDetails" hidden><p>Code à saisir sur l’iPhone :</p><strong id="pairCode" style="color:var(--lime);font-size:26px;letter-spacing:3px"></strong><input id="phoneLink" aria-label="Lien pour l’iPhone" readonly style="width:100%;margin-top:15px;font-size:12px"><button id="copyPhoneLink" class="text-button">Copier le lien iPhone</button><p class="small-note">Sur iPhone : ouvrir la page Micro iPhone en HTTPS dans Safari. Le partage de connexion USB donne Internet au PC ; la liaison entre les pages passe par Internet. Connexion assistée par PeerJS.</p></div></section>
+<section class="mic-panel"><div class="section-heading"><h2>Micro sur l’iPhone</h2><span class="badge">COMPTEUR SUR PC</span></div><p id="pairStatus" class="small-note" role="status">Relie ton iPhone à ce compteur. Il reconnaît les mots et les envoie ici.</p><button id="pairStart" class="listen" style="margin-top:16px">Relier mon iPhone</button><div id="pairDetails" hidden><p>Code à saisir sur l’iPhone :</p><strong id="pairCode" style="color:var(--lime);font-size:26px;letter-spacing:3px"></strong><input id="phoneLink" aria-label="Lien pour l’iPhone" readonly style="width:100%;margin-top:15px;font-size:12px"><button id="copyPhoneLink" class="text-button">Copier le lien iPhone</button><p class="small-note">Sur iPhone : ouvrir la page Micro iPhone en HTTPS dans Safari. La liaison entre les deux pages passe par un relais Internet public (MQTT) : elle fonctionne aussi avec le partage de connexion.</p></div></section>
 <section class="mic-panel"><div class="section-heading"><h2>À l’écoute</h2><span id="micBadge" class="badge">MICRO ÉTEINT</span></div><div id="wave" class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><p id="micMessage" class="mic-message" role="status">Prêt à repérer le prochain « derrière ».</p><button id="listen" class="listen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg><span>Activer le micro</span></button><p class="small-note">Sur iPhone : ouvre dans Safari et garde cette page au premier plan.</p><details class="transcript"><summary>Derniers mots reconnus</summary><p id="transcript">Aucune parole reconnue pour le moment.</p><small>Seuls les résultats confirmés ajoutent des points. La reconnaissance peut manquer ou confondre des mots.</small></details></section>
 <section class="record-panel"><div><span class="eyebrow">RECORD DE LA SESSION</span><p>Ton meilleur enchaînement.</p></div><strong id="record">×0</strong><div class="record-footer"><span id="comboCount">0 combo</span><span>×4 ? C’est énorme.</span></div></section>
 </aside>
@@ -33,7 +33,7 @@
 <dialog id="settings"><form id="settingsForm"><div class="dialog-heading"><div><p class="eyebrow">À TA FAÇON</p><h2>Configuration</h2></div><button type="button" class="close" id="settingsClose" aria-label="Fermer">×</button></div><label for="words">Mots à détecter</label><input id="words" name="words" required maxlength="370" autocomplete="off" placeholder="derrière, devant"><p class="field-help">Sépare les mots par des virgules. Chaque mot ajoute +1 au même compteur. Accents et majuscules sont ignorés.</p><label for="delay">Délai du combo <output id="delayValue">5 secondes</output></label><input id="delay" name="delay" type="range" min="1" max="30" value="5"><p class="field-help">Le combo continue si le prochain mot arrive en moins de ce délai. ×2, ×3… et une célébration dès ×4.</p><label for="language">Langue de reconnaissance</label><select id="language"><option value="fr-FR">Français</option><option value="en-US">Anglais</option><option value="es-ES">Espagnol</option></select><label class="toggle-row" for="haptics"><span>Vibrations<small>Si le navigateur les prend en charge</small></span><input type="checkbox" id="haptics" role="switch"></label><label class="toggle-row" for="wake"><span>Garder l’écran allumé<small>Si le navigateur l’autorise pendant la session</small></span><input type="checkbox" id="wake" role="switch"></label><div class="privacy-note">La transcription est gérée par ton navigateur et peut utiliser un service en ligne. L’appli ne conserve ni audio ni transcription. Sur iPhone, active Siri si l’écoute ne démarre pas.</div><p id="settingsError" class="error" role="alert"></p><button class="save" type="submit">Enregistrer les réglages</button></form></dialog>
 <dialog id="resetDialog"><h2>Une nouvelle session ?</h2><p>La session actuelle sera conservée dans l’historique. Le compteur repartira à zéro.</p><div class="dialog-actions"><button id="cancelReset" class="subtle">Continuer celle-ci</button><button id="confirmReset" class="save">Nouvelle session</button></div></dialog>
 <div id="toast" class="toast" role="status"></div>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script><script type="module">const DEFAULTS = { words: ['derrière'], delay: 5, haptics: true, wake: true, language: 'fr-FR' };
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script><script type="module">const DEFAULTS = { words: ['derrière'], delay: 5, haptics: true, wake: true, language: 'fr-FR' };
 const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr');
 const tokens = s => normalize(s).match(/[\p{L}\p{N}]+/gu) || [];
 function parseWords(s) {
@@ -284,45 +284,54 @@ window.counterRemote = {
   }
 };
 </script><script type="module">(function(){
+  // Liaison PC <-> iPhone via un relais MQTT public (pas de connexion directe entre appareils).
+  const BROKER='wss://broker.hivemq.com:8884/mqtt';
   const el=id=>document.getElementById(id);
-  let peer=null,connection=null,room='',lastSeen=0,sequence=0,remoteListening=false;
+  let client=null,room='',lastSeen=0,sequence=0,remoteListening=false,phoneId=null;
   const status=text=>el('pairStatus').textContent=text;
-  function publish(){if(connection?.open)connection.send({type:'state',...window.counterRemote.state(),listening:remoteListening});}
-  function disconnected(){if(!connection)return;const old=connection;connection=null;old.close();remoteListening=false;window.counterRemote.stop();el('listen').disabled=false;status('iPhone déconnecté. Reconnecte-le avec le même code.');}
+  const topic=side=>`derriere-compteur/${room}/${side}`;
+  function send(message){if(client?.connected)client.publish(topic('pc'),JSON.stringify(message));}
+  function publish(){if(phoneId)send({type:'state',to:phoneId,...window.counterRemote.state(),listening:remoteListening});}
+  function disconnected(text='iPhone déconnecté. Reconnecte-le avec le même code.'){if(!phoneId)return;phoneId=null;remoteListening=false;window.counterRemote.stop();el('listen').disabled=false;status(text);}
+  function closeAll(){disconnected();send({type:'bye'});const old=client;client=null;old?.end();el('pairStart').textContent='Relier mon iPhone';el('pairDetails').hidden=true;}
   window.addEventListener('counter:paused',()=>{remoteListening=false;publish();});
   el('pairStart').addEventListener('click',()=>{
-    if(peer){disconnected();peer.destroy();peer=null;el('pairStart').textContent='Relier mon iPhone';el('pairDetails').hidden=true;status('Connexion fermée.');return;}
-    if(!window.Peer){status('Le service de connexion ne s’est pas chargé. Vérifie Internet puis recharge la page.');return;}
+    if(client){closeAll();status('Connexion fermée.');return;}
+    if(!window.mqtt){status('Le service de connexion ne s’est pas chargé. Vérifie Internet puis recharge la page.');return;}
     room=Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>x.toString(16).padStart(2,'0')).join('');
     status('Création de la connexion…');el('pairStart').textContent='Fermer la connexion';
-    peer=new Peer('derriere-'+room);
-    peer.on('open',()=>{
+    const attempt=mqtt.connect(BROKER,{clientId:'dpc-'+room+'-'+Math.random().toString(16).slice(2,8),clean:true,connectTimeout:10000,reconnectPeriod:2000});
+    client=attempt;
+    attempt.on('connect',()=>{
+      if(client!==attempt)return;
+      attempt.subscribe(topic('phone'));
       el('pairDetails').hidden=false;el('pairCode').textContent=room;
       if(location.protocol==='https:'){
-        const url=new URL('phone.html',location.href);url.hash=room;el('phoneLink').value=url.href;
+        const url=new URL('phone.html',location.href);url.search='';url.hash=room;el('phoneLink').value=url.href;
         el('phoneLink').hidden=false;el('copyPhoneLink').hidden=false;
       }else{el('phoneLink').hidden=true;el('copyPhoneLink').hidden=true;}
-      status('Sur l’iPhone, ouvre la page Micro iPhone en HTTPS et saisis ce code. Garde cette fenêtre PC ouverte.');
+      if(!phoneId)status('Sur l’iPhone, ouvre la page Micro iPhone dans Safari et saisis ce code. Garde cette fenêtre PC ouverte.');
     });
-    peer.on('connection',incoming=>{
-      if(connection){const old=connection;connection=null;old.close();remoteListening=false;window.counterRemote.stop();}
-      connection=incoming;sequence=0;lastSeen=Date.now();
-      incoming.on('open',()=>{status('iPhone connecté. Lance son micro depuis Safari.');el('listen').disabled=true;publish();});
-      incoming.on('data',message=>{
-        if(connection!==incoming||!message||typeof message!=='object')return;
-        lastSeen=Date.now();
-        if(message.type==='ping'){publish();return;}
-        if(message.type==='start'){window.counterRemote.start();remoteListening=true;status('Écoute sur iPhone en cours.');publish();return;}
-        if(message.type==='stop'){remoteListening=false;window.counterRemote.stop();status('iPhone connecté · micro arrêté.');publish();return;}
-        if(message.type==='words'&&remoteListening&&message.sessionId===window.counterRemote.state().sessionId&&Number.isSafeInteger(message.seq)&&message.seq>sequence){sequence=message.seq;window.counterRemote.add(message.words);publish();}
-      });
-      incoming.on('close',()=>{if(connection===incoming)disconnected();});
-      incoming.on('error',()=>{if(connection===incoming)disconnected();});
+    attempt.on('offline',()=>{if(client===attempt)status('Connexion Internet du PC interrompue. Nouvelle tentative…');});
+    attempt.on('message',(_,payload)=>{
+      if(client!==attempt)return;
+      let message;try{message=JSON.parse(payload.toString());}catch{return;}
+      if(!message||typeof message!=='object'||typeof message.from!=='string')return;
+      if(message.type==='hello'){
+        if(phoneId!==message.from){if(phoneId){remoteListening=false;window.counterRemote.stop();}phoneId=message.from;sequence=0;}
+        lastSeen=Date.now();el('listen').disabled=true;status('iPhone connecté. Lance son micro depuis Safari.');publish();return;
+      }
+      if(message.from!==phoneId)return;
+      lastSeen=Date.now();
+      if(message.type==='ping'){publish();return;}
+      if(message.type==='bye'){disconnected('iPhone déconnecté. Il peut se reconnecter avec le même code.');return;}
+      if(message.type==='start'){window.counterRemote.start();remoteListening=true;status('Écoute sur iPhone en cours.');publish();return;}
+      if(message.type==='stop'){remoteListening=false;window.counterRemote.stop();status('iPhone connecté · micro arrêté.');publish();return;}
+      if(message.type==='words'&&remoteListening&&Array.isArray(message.words)&&message.sessionId===window.counterRemote.state().sessionId&&Number.isSafeInteger(message.seq)&&message.seq>sequence){sequence=message.seq;window.counterRemote.add(message.words.filter(w=>typeof w==='string'));publish();}
     });
-    peer.on('error',()=>{disconnected();status('Connexion impossible. Vérifie Internet et réessaie. Certains réseaux bloquent la liaison directe.');peer?.destroy();peer=null;el('pairStart').textContent='Relier mon iPhone';});
   });
   el('copyPhoneLink').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(el('phoneLink').value);status('Lien copié. Ouvre-le dans Safari sur ton iPhone.');}catch{el('phoneLink').select();status('Copie le lien sélectionné pour l’ouvrir sur iPhone.');}});
-  setInterval(()=>{if(connection?.open){if(Date.now()-lastSeen>9000)disconnected();else publish();}},2000);
-  window.addEventListener('pagehide',()=>{connection?.close();peer?.destroy();});
+  setInterval(()=>{if(phoneId){if(Date.now()-lastSeen>9000)disconnected();else publish();}},2000);
+  window.addEventListener('pagehide',()=>{if(client)closeAll();});
 })();
 </script></body></html>
