@@ -1,0 +1,81 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101114"><title>Micro iPhone � Derri�re</title><style>
+*{box-sizing:border-box}body{margin:0;padding:28px 20px;background:#101114;color:#eee;font:16px system-ui,sans-serif}main{max-width:480px;margin:auto}h1{font-size:35px;letter-spacing:-1px;margin:12px 0}p{line-height:1.6;color:#b5b7c0}small{line-height:1.6;color:#a6a8b2;display:block}button,input{font:inherit;width:100%;border-radius:12px;padding:16px;margin:8px 0}input{background:#1b1c22;border:1px solid #494b55;color:#fff;text-align:center;letter-spacing:3px}button{background:#c7fb68;color:#18200d;border:0;font-weight:650;cursor:pointer}button:disabled{opacity:.4}.card{background:#1b1c22;border:1px solid #31333c;border-radius:20px;padding:22px;margin-top:24px}.score{color:#c7fb68;font-size:88px;font-weight:700;text-align:center;line-height:1.2}.label{text-align:center}.brand{color:#c7fb68;font-weight:700;font-size:24px}#status{min-height:60px}#words{color:#c7fb68}#disconnect{background:#2c2e38;color:#ddd}a{color:#c7fb68}</style></head><body><main><div class="brand">derri�re/</div><h1>Ton iPhone fait le micro.</h1><p>Le compteur, les combos et les r�glages restent sur ton PC.</p><div class="card"><label for="code">Code affich� sur le PC</label><input id="code" maxlength="12" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="12 caract�res"><button id="connect">Connecter au PC</button><button id="disconnect" hidden>D�connecter</button><p id="status" role="status">Sur le PC, clique sur � Relier mon iPhone �.</p><button id="mic" disabled>Activer le micro iPhone</button><small>Garde Safari ouvert au premier plan et l'iPhone d�verrouill�. Quitter la page interrompt l'�coute.</small></div><div class="card"><div id="total" class="score">0</div><p class="label">points confirm�s par le PC � record <span id="best">�0</span></p><p>Mots recherch�s : <span id="words">en attente du PC</span></p><small id="heard">Aucune parole reconnue.</small></div><p><small>Seuls les mots d�tect�s sont envoy�s au PC, pas l'audio. Le navigateur g�re la transcription et peut utiliser un service en ligne. La connexion utilise le service public PeerJS pour relier les appareils ; sa disponibilit� et celle du r�seau peuvent varier.</small></p></main><script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script><script type="module">const DEFAULTS = { words: ['derri�re'], delay: 5, haptics: true, wake: true, language: 'fr-FR' };
+const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr');
+const tokens = s => normalize(s).match(/[\p{L}\p{N}]+/gu) || [];
+function parseWords(s) {
+  const words = [...new Set(s.split(/[,;\n]+/).map(x => x.trim().toLocaleLowerCase('fr')).filter(Boolean))];
+  if (!words.length || words.length > 12 || words.some(w => !/^[\p{L}\p{N}]+$/u.test(w) || w.length > 30)) throw new Error('Entre 1 � 12 mots simples, s�par�s par des virgules (sans espace dans un mot).');
+  return words;
+}
+function matches(text, words) {
+  const targets = new Map(words.map(w => [normalize(w), w]));
+  return tokens(text).filter(w => targets.has(w)).map(w => targets.get(w));
+}
+function streaks(events) {
+  let best = 0, current = 0, previous;
+  const runs = [];
+  for (const e of events) {
+    if (previous && e.segment === previous.segment && e.t - previous.t < e.window * 1000) current++;
+    else { if (current) runs.push(current); current = 1; }
+    best = Math.max(best, current); previous = e;
+  }
+  if (current) runs.push(current);
+  return { best, current, combos: runs.filter(x => x >= 2).length };
+}
+function stats(events, elapsed) {
+  const buckets = new Map();
+  for (const e of events) { const i = Math.floor(e.t / 60000); buckets.set(i, (buckets.get(i) || 0) + 1); }
+  return { total: events.length, average: elapsed > 0 ? events.length * 60000 / elapsed : 0,
+    recent: events.filter(e => elapsed - e.t < 60000).length, peak: Math.max(0, ...buckets.values()),
+    auto: events.filter(e => e.source === 'auto').length, ...streaks(events), buckets };
+}
+// Each final result index is consumed once per recognition run. Interim revisions never add points.
+class FinalResults {
+  constructor() { this.seen = new Set(); }
+  consume(event, words) {
+    const found = [];
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const r = event.results[i];
+      if (r.isFinal && !this.seen.has(i)) { this.seen.add(i); found.push(...matches(r[0].transcript, words)); }
+    }
+    return found;
+  }
+}
+
+const $=id=>document.getElementById(id),Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+let peer,conn,rec,state=null,wanted=false,seq=0,lastSeen=0,retry=0,restart=null,wake=null;
+const status=text=>$('status').textContent=text;
+$('code').value=location.hash.slice(1).replace(/[^a-f0-9]/gi,'').slice(0,12);
+function send(data){if(conn?.open)conn.send(data);}
+function stop(notify=true){wanted=false;clearTimeout(restart);if(rec){rec.onend=rec.onerror=rec.onresult=rec.onstart=null;try{rec.abort();}catch{}rec=null;}wake?.release().catch(()=>{});wake=null;$('mic').textContent='Activer le micro iPhone';if(notify)send({type:'stop'});}
+function disconnect(){stop();const old=peer;peer=null;conn=null;state=null;old?.destroy();$('connect').disabled=false;$('disconnect').hidden=true;$('mic').disabled=true;status('Connexion ferm�e. Les points restent sur le PC.');}
+function listen(){
+  if(!wanted||!conn?.open||!state)return;
+  rec=new Speech();rec.lang=state.settings.language;rec.continuous=true;rec.interimResults=true;
+  const seen=new FinalResults(),instance=rec;let started=performance.now();
+  rec.onstart=()=>{started=performance.now();status('Micro actif. Les d�tections partent vers ton PC.');};
+  rec.onresult=e=>{if(rec!==instance||!wanted)return;retry=0;$('heard').textContent=Array.from(e.results).map(r=>r[0].transcript).join(' ').slice(-300);const words=seen.consume(e,state.settings.words);if(words.length)send({type:'words',words,seq:++seq,sessionId:state.sessionId});};
+  rec.onerror=e=>{if(e.error==='no-speech')return;stop();status(e.error==='not-allowed'?'Autorise le micro dans Safari puis r�essaie.':'�coute interrompue. V�rifie Internet, Siri et le micro, puis r�essaie.');};
+  rec.onend=()=>{if(!wanted)return;if(performance.now()-started<3000)retry++;else retry=0;if(retry>=3){stop();status('Safari interrompt l'�coute. R�active le micro pour reprendre.');}else restart=setTimeout(listen,500);};
+  try{rec.start();}catch{stop();status('Impossible de lancer le micro. Ouvre cette page en HTTPS dans Safari.');}
+}
+$('connect').onclick=()=>{
+  const code=$('code').value.trim().toLowerCase();if(!/^[a-f0-9]{12}$/.test(code)){status('Saisis les 12 caract�res du code affich� sur ton PC.');return;}
+  if(!window.Peer){status('Le service de connexion ne s'est pas charg�. Recharge la page avec Internet.');return;}
+  $('connect').disabled=true;status('Connexion au PC.');peer=new Peer();
+  const attempt=peer;
+  const timeout=setTimeout(()=>{if(peer===attempt&&!conn?.open){disconnect();status('Le PC ne r�pond pas. V�rifie son code et garde sa page ouverte.');}},20000);
+  peer.on('open',()=>{if(peer!==attempt)return;conn=peer.connect('derriere-'+code,{reliable:true,serialization:'json'});
+    conn.on('open',()=>{clearTimeout(timeout);lastSeen=Date.now();seq=0;$('disconnect').hidden=false;status('PC connect�. En attente de ses r�glages.');send({type:'ping'});});
+    conn.on('data',data=>{if(data?.type!=='state'||!Array.isArray(data.settings?.words))return;lastSeen=Date.now();const changed=state&&(JSON.stringify(state.settings)!==JSON.stringify(data.settings)||state.sessionId!==data.sessionId);state=data;$('total').textContent=data.total;$('best').textContent='�'+data.best;$('words').textContent=data.settings.words.join(', ');$('mic').disabled=!Speech||!window.isSecureContext;if(wanted&&(!data.listening||changed)){stop(false);status('Pause ou r�glages modifi�s sur le PC. R�active le micro.');}else if(!wanted)status(Speech&&window.isSecureContext?'PC connect�. Tu peux activer le micro.':'Le micro n�cessite Safari et une page HTTPS.');});
+    conn.on('close',()=>disconnect());conn.on('error',()=>disconnect());
+  });
+  peer.on('error',()=>{disconnect();status('Connexion impossible. V�rifie le code et Internet. Le r�seau peut bloquer la liaison directe.');});
+};
+$('mic').onclick=()=>{if(wanted){stop();status('Micro arr�t�.');return;}if(!state||!conn?.open||!Speech||!window.isSecureContext)return;wanted=true;retry=0;send({type:'start'});$('mic').textContent='Arr�ter le micro';listen();if(navigator.wakeLock)navigator.wakeLock.request('screen').then(lock=>{if(wanted)wake=lock;else lock.release();}).catch(()=>{});};
+$('disconnect').onclick=disconnect;
+setInterval(()=>{if(conn?.open){if(Date.now()-lastSeen>9000){disconnect();status('PC d�connect�. �coute arr�t�e pour �viter de perdre des points.');}else send({type:'ping'});}},2000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();status('Micro arr�t� en quittant Safari. R�active-le pour reprendre.');}});
+window.addEventListener('pagehide',disconnect);
+</script></body></html>
+
